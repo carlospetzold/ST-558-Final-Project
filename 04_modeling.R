@@ -5,6 +5,7 @@
 library(tidymodels)
 library(tidyverse)
 library(lubridate)
+library(rpart.plot)
 
 tidymodels_prefer()
 
@@ -461,3 +462,116 @@ saveRDS(
   ),
   "data/summaries/model_candidates.rds"
 )
+
+
+# Determine majority baseline
+
+# Determine majority class from training data
+majority_class <- model_train_data |>
+  count(outperform_next_month, sort = TRUE) |>
+  slice(1) |>
+  pull(outperform_next_month) |>
+  as.character()
+
+print(majority_class)
+
+# Construct baseline predictions
+baseline_predictions <- test_data |>
+  mutate(
+    .pred_class = factor(
+      majority_class,
+      levels = levels(outperform_next_month)
+    )
+  )
+
+# Baseline test-set accuracy
+baseline_accuracy <- baseline_predictions |>
+  accuracy(
+    truth = outperform_next_month,
+    estimate = .pred_class
+  )
+
+print(baseline_accuracy)
+
+# Baseline balanced accuracy
+baseline_bal_accuracy <- baseline_predictions |>
+  bal_accuracy(
+    truth = outperform_next_month,
+    estimate = .pred_class
+  )
+
+print(baseline_bal_accuracy)
+
+# Response distribution in test data
+test_data |>
+  count(metal, outperform_next_month) |>
+  group_by(metal) |>
+  mutate(proportion = n / sum(n)) |>
+  ungroup()
+
+# Compare baseline and fitted models
+test_comparison |>
+  select(model, accuracy, bal_accuracy) |>
+  bind_rows(
+    tibble(
+      model = "Majority-Class Baseline",
+      accuracy = baseline_accuracy$.estimate,
+      bal_accuracy = baseline_bal_accuracy$.estimate
+    )
+  )
+
+
+# Visualize our decision tree
+
+# Extract underlying rpart model
+tree_model <- extract_fit_engine(tree_fit)
+
+# Display tree
+rpart.plot(
+  tree_model,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  cex = 0.7,
+  main = "Classification Tree: Precious Metal Outperformance"
+)
+
+# Inspect the splitting variables
+tree_model$variable.importance
+
+
+# Refit selected model to the entire dataset
+
+final_model <- fit(
+  final_tree_workflow,
+  data = model_data
+)
+
+# Save model for the Plumber API
+dir.create(
+  "models",
+  showWarnings = FALSE
+)
+
+saveRDS(
+  final_model,
+  "models/precious_metals_model.rds"
+)
+
+# Test prediction using example observations
+example_data <- model_data |>
+  select(-outperform_next_month) |>
+  slice(1:2)
+
+predict(
+  final_model,
+  new_data = example_data,
+  type = "class"
+)
+
+predict(
+  final_model,
+  new_data = example_data,
+  type = "prob"
+)
+
