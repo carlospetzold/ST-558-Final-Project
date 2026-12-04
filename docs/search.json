@@ -1,0 +1,128 @@
+[
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "",
+    "text": "Gold and silver are often considered alternative investments to equities, particularly during periods of economic uncertainty, that can act as hedges against inflation pressures. However, their performance relative to the stock market can vary substantially depedending on overall market conditions, and not necessarily always as safe as one may assume.\nThis project investigates whether interest rates, Treasury yields, and recent financial market performance can predict whether gold or silver will outperform the S&P 500 in the following month.\nThe analysis compares two classification algorithms:\n\nA classification decision tree\nA random forest classifier\n\nThe objective is to identify the model that performs better using cross-validation and test data, then deploy the selected model through a Plumber API."
+  },
+  {
+    "objectID": "index.html#sources",
+    "href": "index.html#sources",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "2.1 Sources",
+    "text": "2.1 Sources\nDaily historical data were obtained from two sources:\n\nYahoo Finance: SPY, GLD, and SLV adjusted ETF prices\nFederal Reserve Economic Data (FRED): federal funds rate, Treasury yields, real yields, and the VIX index\n\nThe data span January 2007 through September 2026 for predictor observations, with October 2026 returns used to define the final outcomes.\nThe final dataset contains 474 observations, corresponding to 237 months and two precious metals."
+  },
+  {
+    "objectID": "index.html#response-variable",
+    "href": "index.html#response-variable",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "2.2 Response Variable",
+    "text": "2.2 Response Variable\nThe response is a binary classification variable:\n\nYes: The selected metal outperforms SPY next month\nNo: The selected metal does not outperform SPY next month\n\nOutperformance is defined as the metal’s monthly return exceeding SPY’s monthly return."
+  },
+  {
+    "objectID": "index.html#predictor-variables",
+    "href": "index.html#predictor-variables",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "2.3 Predictor Variables",
+    "text": "2.3 Predictor Variables\nThe model includes:\n\nPrecious metal (Gold or Silver)\nEffective federal funds rate\n2-year Treasury yield\n10-year Treasury yield\n10-year real Treasury yield\n10-year minus 2-year Treasury yield spread\nVIX (volatility indicator)\nPrevious monthly SPY return\nPrevious monthly precious metal return\n\nThe month variable identifies observations but is excluded from the fitted models."
+  },
+  {
+    "objectID": "index.html#distribution-of-outperformance",
+    "href": "index.html#distribution-of-outperformance",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "3.1 Distribution of Outperformance",
+    "text": "3.1 Distribution of Outperformance\n\nThe figure shows the historical frequency with which gold and silver outperformed the S&P 500 in the subsequent month."
+  },
+  {
+    "objectID": "index.html#historical-asset-performance",
+    "href": "index.html#historical-asset-performance",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "3.2 Historical Asset Performance",
+    "text": "3.2 Historical Asset Performance\n\nThis figure compares the cumulative growth of an initial investment in SPY, gold, and silver during the training period."
+  },
+  {
+    "objectID": "index.html#interest-rates-and-treasury-yields",
+    "href": "index.html#interest-rates-and-treasury-yields",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "3.3 Interest Rates and Treasury Yields",
+    "text": "3.3 Interest Rates and Treasury Yields\n\nInterest rates and Treasury yields varied substantially throughout the study period, providing observations from different economic environments."
+  },
+  {
+    "objectID": "index.html#yield-curve-conditions",
+    "href": "index.html#yield-curve-conditions",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "3.4 Yield Curve Conditions",
+    "text": "3.4 Yield Curve Conditions\n\nOnly three training months had an inverted yield curve at month-end. Consequently, the observed differences in outperformance rates by yield curve condition should not be interpreted as strong evidence of a predictive relationship."
+  },
+  {
+    "objectID": "index.html#predictor-distributions",
+    "href": "index.html#predictor-distributions",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "3.5 Predictor Distributions",
+    "text": "3.5 Predictor Distributions\n\nThese plots compare the distributions of economic indicators between observations associated with next-month outperformance and underperformance."
+  },
+  {
+    "objectID": "index.html#training-and-testing-data",
+    "href": "index.html#training-and-testing-data",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "5.1 Training and Testing Data",
+    "text": "5.1 Training and Testing Data\nA 70/30 split was used to evaluate the models.\nThe initial training portion included 165 months, while the held-out testing portion included 72 months.\nGold and silver observations from the same calendar month were always assigned to the same partition.\nA one-month gap was applied before model fitting to prevent future return information from leaking into training labels.\n\n\nCode\nall_months &lt;- sort(unique(model_data$month))\nn_train_months &lt;- floor(length(all_months) * 0.70)\n\ntraining_months &lt;- all_months[seq_len(n_train_months)]\n\ntrain_data &lt;- model_data |&gt;\n  filter(month %in% training_months)\n\ntest_data &lt;- model_data |&gt;\n  filter(!month %in% training_months)\n\n# Exclude the month whose label overlaps the test period\nmodel_train_data &lt;- train_data |&gt;\n  filter(month &lt; max(train_data$month))\n\ntibble(\n  dataset = c(\"Training\", \"Testing\"),\n  observations = c(nrow(model_train_data), nrow(test_data)),\n  first_month = c(\n    min(model_train_data$month),\n    min(test_data$month)\n  ),\n  last_month = c(\n    max(model_train_data$month),\n    max(test_data$month)\n  )\n)\n\n\n# A tibble: 2 × 4\n  dataset  observations first_month last_month\n  &lt;chr&gt;           &lt;int&gt; &lt;date&gt;      &lt;date&gt;    \n1 Training          328 2007-01-01  2020-08-01\n2 Testing           144 2020-10-01  2026-09-01"
+  },
+  {
+    "objectID": "index.html#cross-validation",
+    "href": "index.html#cross-validation",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "5.2 Cross-Validation",
+    "text": "5.2 Cross-Validation\nFive cross-validation folds were constructed within the training period. Each fold used observations from earlier months for training and later months for validation. The analysis period expanded across folds, while each validation window contained 25 months.\n\n\nCode\n# Identify the months in the training dataset\ntrain_months &lt;- sort(unique(train_data$month))\n\n# Five expanding-window folds\ninitial_months &lt;- 40\nassessment_months &lt;- 25\nn_folds &lt;- 5\n\ncv_splits &lt;- purrr::map(\n  seq_len(n_folds),\n  function(i) {\n\n    train_end &lt;- initial_months +\n      (i - 1) * assessment_months\n\n    validation_end &lt;- train_end + assessment_months\n\n    # Leave a one-month gap to prevent leakage\n    analysis_months &lt;- train_months[\n      seq_len(train_end - 1)\n    ]\n\n    assessment_months_i &lt;- train_months[\n      (train_end + 1):validation_end\n    ]\n\n    analysis_idx &lt;- which(\n      train_data$month %in% analysis_months\n    )\n\n    assessment_idx &lt;- which(\n      train_data$month %in% assessment_months_i\n    )\n\n    rsample::make_splits(\n      list(\n        analysis = analysis_idx,\n        assessment = assessment_idx\n      ),\n      data = train_data\n    )\n  }\n)\n\nmetal_folds &lt;- rsample::manual_rset(\n  splits = cv_splits,\n  ids = paste0(\"Fold\", 1:5)\n)\n\n# Summarize training and validation periods\nfold_summary &lt;- purrr::map_dfr(\n  seq_along(metal_folds$splits),\n  function(i) {\n\n    split &lt;- metal_folds$splits[[i]]\n\n    analysis_data &lt;- rsample::analysis(split)\n    assessment_data &lt;- rsample::assessment(split)\n\n    tibble(\n      Fold = i,\n      Training_Months = n_distinct(analysis_data$month),\n      Validation_Months = n_distinct(assessment_data$month),\n      Training_End = max(analysis_data$month),\n      Validation_Start = min(assessment_data$month),\n      Validation_End = max(assessment_data$month)\n    )\n  }\n)\n\nknitr::kable(\n  fold_summary,\n  caption = \"Expanding-Window Cross-Validation Structure\"\n)\n\n\n\nExpanding-Window Cross-Validation Structure\n\n\n\n\n\n\n\n\n\n\nFold\nTraining_Months\nValidation_Months\nTraining_End\nValidation_Start\nValidation_End\n\n\n\n\n1\n39\n25\n2010-03-01\n2010-05-01\n2012-05-01\n\n\n2\n64\n25\n2012-04-01\n2012-06-01\n2014-06-01\n\n\n3\n89\n25\n2014-05-01\n2014-07-01\n2016-07-01\n\n\n4\n114\n25\n2016-06-01\n2016-08-01\n2018-08-01\n\n\n5\n139\n25\n2018-07-01\n2018-09-01\n2020-09-01"
+  },
+  {
+    "objectID": "index.html#evaluation-metrics",
+    "href": "index.html#evaluation-metrics",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "5.3 Evaluation Metrics",
+    "text": "5.3 Evaluation Metrics\nROC AUC was selected as the primary metric for hyperparameter tuning because it measures how well a classifier distinguishes between the two outcome classes across classification thresholds.\nBalanced accuracy is particularly useful when class frequencies are unequal because it averages sensitivity and specificity.\nA majority-class classifier was also used as a baseline.\nA tidymodels recipe was used to define the classification response and predictor variables. The categorical precious metal variable was converted into a dummy variable, while numerical financial indicators were retained in their original scales. No normalization was required because both classification trees and random forests are based on recursive partitioning rather than distances between observations.\n\n\nCode\n# Define our predictors and outcome\nmetal_recipe &lt;- recipe(\n  outperform_next_month ~\n    metal +\n    fed_funds_rate +\n    treasury_2y +\n    treasury_10y +\n    real_yield_10y +\n    yield_spread +\n    vix +\n    spy_return +\n    metal_return,\n  data = model_train_data\n) |&gt;\n  step_dummy(all_nominal_predictors())\n\n# Define model evaluation metrics\nmodel_metrics &lt;- metric_set(\n  roc_auc,\n  accuracy,\n  bal_accuracy\n)\n\nmetal_recipe"
+  },
+  {
+    "objectID": "index.html#hyperparameter-tuning",
+    "href": "index.html#hyperparameter-tuning",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "6.1 Hyperparameter Tuning",
+    "text": "6.1 Hyperparameter Tuning\nThe following parameters were tuned:\n\nCost-complexity parameter: 0.0001, 0.001, 0.01\nMaximum tree depth: 2, 4, 6, 8\n\n\n\nCode\n# Specify classification tree\ntree_spec &lt;- decision_tree(\n  cost_complexity = tune(),\n  tree_depth = tune(),\n  min_n = 10\n) |&gt;\n  set_engine(\"rpart\") |&gt;\n  set_mode(\"classification\")\n\n# Create modeling workflow\ntree_workflow &lt;- workflow() |&gt;\n  add_recipe(metal_recipe) |&gt;\n  add_model(tree_spec)\n\n# Custom hyperparameter grid\ntree_grid &lt;- tidyr::crossing(\n  cost_complexity = c(0.0001, 0.001, 0.01),\n  tree_depth = c(2L, 4L, 6L, 8L)\n)\n\n# Fit models using five-fold cross-validation\nset.seed(123)\n\ntree_results &lt;- tune_grid(\n  tree_workflow,\n  resamples = metal_folds,\n  grid = tree_grid,\n  metrics = model_metrics,\n  control = control_grid(save_pred = TRUE)\n)\n\n# Identify best configuration\nbest_tree &lt;- select_best(\n  tree_results,\n  metric = \"roc_auc\"\n)\n\n# Show selected hyperparameters\nknitr::kable(\n  best_tree,\n  caption = \"Selected Decision Tree Hyperparameters\"\n)\n\n\n\nSelected Decision Tree Hyperparameters\n\n\ncost_complexity\ntree_depth\n.config\n\n\n\n\n1e-04\n8\npre0_mod04_post0\n\n\n\n\n\n\n\nCode\ntree_tuning_summary &lt;- collect_metrics(\n  tree_results\n) |&gt;\n  filter(.metric == \"roc_auc\") |&gt;\n  select(\n    cost_complexity,\n    tree_depth,\n    mean,\n    std_err\n  ) |&gt;\n  arrange(desc(mean))\n\nknitr::kable(\n  tree_tuning_summary,\n  digits = 3,\n  caption = \"Decision Tree Cross-Validation Results\"\n)\n\n\n\nDecision Tree Cross-Validation Results\n\n\ncost_complexity\ntree_depth\nmean\nstd_err\n\n\n\n\n0.000\n8\n0.493\n0.024\n\n\n0.001\n8\n0.493\n0.024\n\n\n0.010\n8\n0.483\n0.030\n\n\n0.000\n4\n0.482\n0.021\n\n\n0.001\n4\n0.482\n0.021\n\n\n0.010\n4\n0.482\n0.021\n\n\n0.000\n2\n0.477\n0.020\n\n\n0.001\n2\n0.477\n0.020\n\n\n0.010\n2\n0.477\n0.020\n\n\n0.010\n6\n0.476\n0.025\n\n\n0.000\n6\n0.476\n0.025\n\n\n0.001\n6\n0.476\n0.025\n\n\n\n\n\nThe minimum node-size parameter was fixed at 10.\nThe best configuration had:\n\nCost complexity: 0.0001\nTree depth: 8\n\nThe selected tree achieved a mean cross-validation ROC AUC of 0.493."
+  },
+  {
+    "objectID": "index.html#hyperparameter-tuning-1",
+    "href": "index.html#hyperparameter-tuning-1",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "7.1 Hyperparameter Tuning",
+    "text": "7.1 Hyperparameter Tuning\nThe random forest used 500 trees.\nThe following parameters were tuned:\n\nmtry: 2, 4, 6, 8\nMinimum node size: 5, 15\n\nThe best configuration had:\n\nmtry: 6\nMinimum node size: 15\n\nThe selected random forest achieved a mean cross-validation ROC AUC of 0.526."
+  },
+  {
+    "objectID": "index.html#test-set-results",
+    "href": "index.html#test-set-results",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "8.1 Test-Set Results",
+    "text": "8.1 Test-Set Results\n\n\n\nModel\nAccuracy\nBalanced Accuracy\nROC AUC\n\n\n\n\nDecision Tree\n0.528\n0.522\n0.564\n\n\nRandom Forest\n0.521\n0.518\n0.549\n\n\nMajority-Class Baseline\n0.514\n0.500\n0.500\n\n\n\nThe majority-class baseline’s ROC AUC is the theoretical value for constant probability predictions.\nThe random forest performed slightly better during cross-validation, but the decision tree obtained higher accuracy, balanced accuracy, and ROC AUC on the held-out test dataset."
+  },
+  {
+    "objectID": "index.html#performance-by-metal",
+    "href": "index.html#performance-by-metal",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "8.2 Performance by Metal",
+    "text": "8.2 Performance by Metal\n\n\n\nModel\nMetal\nAccuracy\nROC AUC\n\n\n\n\nDecision Tree\nGold\n0.486\n0.496\n\n\nDecision Tree\nSilver\n0.569\n0.632\n\n\nRandom Forest\nGold\n0.486\n0.520\n\n\nRandom Forest\nSilver\n0.556\n0.579\n\n\n\nThe decision tree performed better when predicting silver’s relative performance than gold’s in the test period.\nHowever, these findings are based on only 72 test observations per metal and may not generalize to future periods."
+  },
+  {
+    "objectID": "index.html#final-model-selection",
+    "href": "index.html#final-model-selection",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "8.3 Final Model Selection",
+    "text": "8.3 Final Model Selection\nThe classification tree was selected as the final model because it achieved the highest held-out test ROC AUC.\nIts improvement over the majority-class baseline was small, indicating limited practical predictive usefulness.\nThe selected configuration was subsequently refitted to the full labeled dataset for API deployment."
+  },
+  {
+    "objectID": "index.html#fitting-and-evaluating-the-selected-models",
+    "href": "index.html#fitting-and-evaluating-the-selected-models",
+    "title": "Predicting Precious Metal Outperformance",
+    "section": "8.4 Fitting and Evaluating the Selected Models",
+    "text": "8.4 Fitting and Evaluating the Selected Models\n\n\nCode\n# Finalize the selected configurations\nfinal_tree_workflow &lt;- finalize_workflow(\n  tree_workflow,\n  best_tree\n)\n\nfinal_rf_workflow &lt;- finalize_workflow(\n  rf_workflow,\n  best_rf\n)\n\n# Fit each model to the training data\ntree_fit &lt;- fit(\n  final_tree_workflow,\n  data = model_train_data\n)\n\nrf_fit &lt;- fit(\n  final_rf_workflow,\n  data = model_train_data\n)\n\n# Generate test predictions\ntree_predictions &lt;- bind_cols(\n  test_data |&gt;\n    select(month, metal, outperform_next_month),\n  predict(tree_fit, new_data = test_data),\n  predict(tree_fit, new_data = test_data, type = \"prob\")\n)\n\nrf_predictions &lt;- bind_cols(\n  test_data |&gt;\n    select(month, metal, outperform_next_month),\n  predict(rf_fit, new_data = test_data),\n  predict(rf_fit, new_data = test_data, type = \"prob\")\n)\n\n# Calculate performance metrics\ntree_metrics &lt;- model_metrics(\n  tree_predictions,\n  truth = outperform_next_month,\n  estimate = .pred_class,\n  .pred_Yes\n) |&gt;\n  mutate(model = \"Decision Tree\")\n\nrf_metrics &lt;- model_metrics(\n  rf_predictions,\n  truth = outperform_next_month,\n  estimate = .pred_class,\n  .pred_Yes\n) |&gt;\n  mutate(model = \"Random Forest\")\n\n# Compare the two models\ntest_comparison &lt;- bind_rows(\n  tree_metrics,\n  rf_metrics\n) |&gt;\n  select(model, .metric, .estimate) |&gt;\n  pivot_wider(\n    names_from = .metric,\n    values_from = .estimate\n  )\n\nknitr::kable(\n  test_comparison,\n  digits = 3,\n  caption = \"Held-Out Test-Set Model Performance\"\n)\n\n\n\nHeld-Out Test-Set Model Performance\n\n\nmodel\naccuracy\nbal_accuracy\nroc_auc\n\n\n\n\nDecision Tree\n0.528\n0.522\n0.564\n\n\nRandom Forest\n0.521\n0.518\n0.549\n\n\n\n\n\n\n\nCode\n# Decision tree confusion matrix\nconf_mat(\n  tree_predictions,\n  truth = outperform_next_month,\n  estimate = .pred_class\n)\n\n\n          Truth\nPrediction Yes No\n       Yes  22 20\n       No   48 54\n\n\nCode\n# Random forest confusion matrix\nconf_mat(\n  rf_predictions,\n  truth = outperform_next_month,\n  estimate = .pred_class\n)\n\n\n          Truth\nPrediction Yes No\n       Yes  29 28\n       No   41 46\n\n\n\n\nCode\n# Refit the selected decision tree to all labeled data\nfinal_model &lt;- fit(\n  final_tree_workflow,\n  data = model_data\n)\n\n\n\n\nCode\nmetal_comparison &lt;- read_csv(\n  \"data/summaries/model_comparison_by_metal.csv\",\n  show_col_types = FALSE\n)\n\nknitr::kable(\n  metal_comparison,\n  digits = 3,\n  caption = \"Model Performance by Precious Metal\"\n)\n\n\n\nModel Performance by Precious Metal\n\n\nmodel\nmetal\naccuracy\nroc_auc\n\n\n\n\nDecision Tree\nGold\n0.486\n0.496\n\n\nDecision Tree\nSilver\n0.569\n0.632\n\n\nRandom Forest\nGold\n0.486\n0.520\n\n\nRandom Forest\nSilver\n0.556\n0.579\n\n\n\n\n\n\n\nCode\n# Extract the newly fitted decision tree\ntree_model &lt;- workflows::extract_fit_engine(final_model)\n\nrpart.plot(\n  tree_model,\n  type = 2,\n  extra = 104,\n  fallen.leaves = TRUE,\n  cex = 0.55\n)\n\n\n\n\n\nSelected classification tree for predicting precious metal outperformance"
+  }
+]
