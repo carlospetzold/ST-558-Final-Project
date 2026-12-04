@@ -66,6 +66,9 @@ metal_recipe <- recipe(
 # Create 5 expanding-window folds:
 # 40 initial months, 25 assessment months per fold
 
+# Get the unique months in the training dataset
+train_months <- sort(unique(train_data$month))
+
 initial_months <- 40
 assessment_months <- 25
 n_folds <- 5

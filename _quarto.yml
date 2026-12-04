@@ -1,0 +1,25 @@
+project:
+  type: website
+  output-dir: docs
+
+website:
+  title: "Precious Metals Prediction"
+  navbar:
+    left:
+      - href: index.qmd
+        text: Final Project
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-tools: true
+    number-sections: true
+    fig-align: center
+
+execute:
+  echo: true
+  warning: false
+  message: false

@@ -37,9 +37,9 @@ etf_monthly <- months |>
   left_join(etf_monthly, by = "month") |>
   arrange(month) |>
   mutate(
-    ret_SPY = SPY / lag(SPY) - 1,
-    ret_GLD = GLD / lag(GLD) - 1,
-    ret_SLV = SLV / lag(SLV) - 1
+    ret_SPY = SPY / dplyr::lag(SPY) - 1,
+    ret_GLD = GLD / dplyr::lag(GLD) - 1,
+    ret_SLV = SLV / dplyr::lag(SLV) - 1
   )
 
 
