@@ -143,9 +143,7 @@ These plots compare the distributions of economic indicators
 between observations associated with next-month
 outperformance and underperformance.
 
-# Data Pre Processing
-
-### Data Preprocessing
+# Data Preprocessing
 
 Daily adjusted closing prices for SPY, GLD, and SLV were converted into
 monthly returns using the last available trading-day price in each month.
@@ -363,26 +361,6 @@ However, deep trees can overfit the training data and generate
 unstable probability estimates.
 
 
-```{r}
-#| label: decision-tree-visualization
-#| fig-width: 12
-#| fig-height: 9
-#| fig-cap: "Selected classification tree for predicting precious metal outperformance"
-
-final_model <- readRDS(
-  "models/precious_metals_model.rds"
-)
-
-tree_model <- workflows::extract_fit_engine(final_model)
-
-rpart.plot(
-  tree_model,
-  type = 2,
-  extra = 104,
-  fallen.leaves = TRUE,
-  cex = 0.55
-)
-```
 
 
 ## Hyperparameter Tuning
@@ -473,6 +451,18 @@ The selected tree achieved a mean cross-validation
 ROC AUC of 0.493.
 
 
+# Random Forest
+
+Random forests address some of the instability associated with individual
+decision trees by averaging predictions across multiple trees. Each tree
+is trained on a bootstrap sample, and a randomly selected subset of
+predictors is considered at each split. Because the trees are not perfectly
+correlated, averaging their predictions can reduce prediction variance and
+improve generalization. However, this does not guarantee better performance,
+particularly when the available predictors have limited information about
+future outcomes.
+
+
 ```{r}
 #| label: random-forest-tuning
 
@@ -540,18 +530,6 @@ knitr::kable(
 )
 ```
 
-
-# Random Forest
-
-Random forests address some of the instability associated with individual
-decision trees by averaging predictions across multiple trees. Each tree
-is trained on a bootstrap sample, and a randomly selected subset of
-predictors is considered at each split. Because the trees are not perfectly
-correlated, averaging their predictions can reduce prediction variance and
-improve generalization. However, this does not guarantee better performance,
-particularly when the available predictors have limited information about
-future outcomes.
-
 ## Hyperparameter Tuning
 
 The random forest used 500 trees.
@@ -612,25 +590,6 @@ small, indicating limited practical predictive usefulness.
 
 The selected configuration was subsequently refitted
 to the full labeled dataset for API deployment.
-
-
-```{r}
-#| label: final-model-refit
-
-# Refit the selected decision tree to all labeled data
-final_model <- fit(
-  final_tree_workflow,
-  data = model_data
-)
-
-# Save the selected model for API deployment
-dir.create("models", showWarnings = FALSE)
-
-saveRDS(
-  final_model,
-  "models/precious_metals_model.rds"
-)
-```
 
 
 ## Fitting and Evaluating the Selected Models
@@ -730,24 +689,22 @@ conf_mat(
 ```
 
 
+```{r}
+#| label: final-model-refit
+
+# Refit the selected decision tree to all labeled data
+final_model <- fit(
+  final_tree_workflow,
+  data = model_data
+)
+```
 
 ```{r}
 #| label: final-model-comparison
 
-test_comparison <- read_csv(
-  "data/summaries/model_test_comparison.csv",
-  show_col_types = FALSE
-)
-
 metal_comparison <- read_csv(
   "data/summaries/model_comparison_by_metal.csv",
   show_col_types = FALSE
-)
-
-knitr::kable(
-  test_comparison,
-  digits = 3,
-  caption = "Held-out Test-Set Performance"
 )
 
 knitr::kable(
@@ -756,6 +713,26 @@ knitr::kable(
   caption = "Model Performance by Precious Metal"
 )
 ```
+
+```{r}
+#| label: decision-tree-visualization
+#| fig-width: 12
+#| fig-height: 9
+#| fig-cap: "Selected classification tree for predicting precious metal outperformance"
+
+
+# Extract the newly fitted decision tree
+tree_model <- workflows::extract_fit_engine(final_model)
+
+rpart.plot(
+  tree_model,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  cex = 0.55
+)
+```
+
 
 
 # Model Interpretation and Limitations
