@@ -10,6 +10,32 @@ format:
     number-sections: true
 ---
 
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(tidymodels)
+library(lubridate)
+library(rpart.plot)
+
+tidymodels_prefer()
+
+model_data <- read_csv(
+  "data/processed/precious_metals.csv",
+  show_col_types = FALSE
+) |>
+  mutate(
+    month = as.Date(month),
+    metal = factor(metal, levels = c("Gold", "Silver")),
+    outperform_next_month = factor(
+      outperform_next_month,
+      levels = c("Yes", "No")
+    )
+  ) |>
+  arrange(month, metal)
+```
+
 # Introduction
 
 Gold and silver are often considered alternative investments
@@ -117,6 +143,27 @@ These plots compare the distributions of economic indicators
 between observations associated with next-month
 outperformance and underperformance.
 
+# Data Pre Processing
+
+### Data Preprocessing
+
+Daily adjusted closing prices for SPY, GLD, and SLV were converted into
+monthly returns using the last available trading-day price in each month.
+Monthly returns were calculated as the percentage change in adjusted closing
+price between consecutive months. For the FRED economic indicators, the last
+available nonmissing observation in each month was retained. The Treasury
+yield spread was calculated by subtracting the 2-year Treasury yield from
+the 10-year Treasury yield.
+
+Gold and silver returns were subsequently reshaped into a long-format
+dataset containing one observation per metal per month. The response
+variable was constructed by comparing each metal's return in the following
+month with the S&P 500 ETF's return during that same month.
+
+Observations with missing predictors or response values were excluded.
+The final dataset contained 474 observations across 237 months, with equal
+numbers of observations for gold and silver.
+
 # Modeling Methodology
 
 ## Training and Testing Data
@@ -133,12 +180,125 @@ A one-month gap was applied before model fitting
 to prevent future return information from leaking into
 training labels.
 
+```{r}
+#| label: training-test-split
+
+all_months <- sort(unique(model_data$month))
+n_train_months <- floor(length(all_months) * 0.70)
+
+training_months <- all_months[seq_len(n_train_months)]
+
+train_data <- model_data |>
+  filter(month %in% training_months)
+
+test_data <- model_data |>
+  filter(!month %in% training_months)
+
+# Exclude the month whose label overlaps the test period
+model_train_data <- train_data |>
+  filter(month < max(train_data$month))
+
+tibble(
+  dataset = c("Training", "Testing"),
+  observations = c(nrow(model_train_data), nrow(test_data)),
+  first_month = c(
+    min(model_train_data$month),
+    min(test_data$month)
+  ),
+  last_month = c(
+    max(model_train_data$month),
+    max(test_data$month)
+  )
+)
+```
+
 ## Cross-Validation
 
 Five cross-validation folds were constructed within the training period.
 Each fold used observations from earlier months for training and later
 months for validation. The analysis period expanded across folds, while each
 validation window contained 25 months.
+
+
+```{r}
+#| label: cross-validation-folds
+
+# Identify the months in the training dataset
+train_months <- sort(unique(train_data$month))
+
+# Five expanding-window folds
+initial_months <- 40
+assessment_months <- 25
+n_folds <- 5
+
+cv_splits <- purrr::map(
+  seq_len(n_folds),
+  function(i) {
+
+    train_end <- initial_months +
+      (i - 1) * assessment_months
+
+    validation_end <- train_end + assessment_months
+
+    # Leave a one-month gap to prevent leakage
+    analysis_months <- train_months[
+      seq_len(train_end - 1)
+    ]
+
+    assessment_months_i <- train_months[
+      (train_end + 1):validation_end
+    ]
+
+    analysis_idx <- which(
+      train_data$month %in% analysis_months
+    )
+
+    assessment_idx <- which(
+      train_data$month %in% assessment_months_i
+    )
+
+    rsample::make_splits(
+      list(
+        analysis = analysis_idx,
+        assessment = assessment_idx
+      ),
+      data = train_data
+    )
+  }
+)
+
+metal_folds <- rsample::manual_rset(
+  splits = cv_splits,
+  ids = paste0("Fold", 1:5)
+)
+
+# Summarize training and validation periods
+fold_summary <- purrr::map_dfr(
+  seq_along(metal_folds$splits),
+  function(i) {
+
+    split <- metal_folds$splits[[i]]
+
+    analysis_data <- rsample::analysis(split)
+    assessment_data <- rsample::assessment(split)
+
+    tibble(
+      Fold = i,
+      Training_Months = n_distinct(analysis_data$month),
+      Validation_Months = n_distinct(assessment_data$month),
+      Training_End = max(analysis_data$month),
+      Validation_Start = min(assessment_data$month),
+      Validation_End = max(assessment_data$month)
+    )
+  }
+)
+
+knitr::kable(
+  fold_summary,
+  caption = "Expanding-Window Cross-Validation Structure"
+)
+```
+
 
 ## Evaluation Metrics
 
@@ -150,6 +310,44 @@ Balanced accuracy is particularly useful when class frequencies
 are unequal because it averages sensitivity and specificity.
 
 A majority-class classifier was also used as a baseline.
+
+A tidymodels recipe was used to define the classification response and
+predictor variables. The categorical precious metal variable was converted
+into a dummy variable, while numerical financial indicators were retained
+in their original scales. No normalization was required because both
+classification trees and random forests are based on recursive
+partitioning rather than distances between observations.
+
+
+```{r}
+#| label: modeling-recipe
+
+# Define our predictors and outcome
+metal_recipe <- recipe(
+  outperform_next_month ~
+    metal +
+    fed_funds_rate +
+    treasury_2y +
+    treasury_10y +
+    real_yield_10y +
+    yield_spread +
+    vix +
+    spy_return +
+    metal_return,
+  data = model_train_data
+) |>
+  step_dummy(all_nominal_predictors())
+
+# Define model evaluation metrics
+model_metrics <- metric_set(
+  roc_auc,
+  accuracy,
+  bal_accuracy
+)
+
+metal_recipe
+```
+
 
 # Classification Tree
 
@@ -164,12 +362,105 @@ functional form.
 However, deep trees can overfit the training data and generate
 unstable probability estimates.
 
+
+```{r}
+#| label: decision-tree-visualization
+#| fig-width: 12
+#| fig-height: 9
+#| fig-cap: "Selected classification tree for predicting precious metal outperformance"
+
+final_model <- readRDS(
+  "models/precious_metals_model.rds"
+)
+
+tree_model <- workflows::extract_fit_engine(final_model)
+
+rpart.plot(
+  tree_model,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  cex = 0.55
+)
+```
+
+
 ## Hyperparameter Tuning
 
 The following parameters were tuned:
 
 - Cost-complexity parameter: 0.0001, 0.001, 0.01
 - Maximum tree depth: 2, 4, 6, 8
+
+```{r}
+#| label: decision-tree-tuning
+
+# Specify classification tree
+tree_spec <- decision_tree(
+  cost_complexity = tune(),
+  tree_depth = tune(),
+  min_n = 10
+) |>
+  set_engine("rpart") |>
+  set_mode("classification")
+
+# Create modeling workflow
+tree_workflow <- workflow() |>
+  add_recipe(metal_recipe) |>
+  add_model(tree_spec)
+
+# Custom hyperparameter grid
+tree_grid <- tidyr::crossing(
+  cost_complexity = c(0.0001, 0.001, 0.01),
+  tree_depth = c(2L, 4L, 6L, 8L)
+)
+
+# Fit models using five-fold cross-validation
+set.seed(123)
+
+tree_results <- tune_grid(
+  tree_workflow,
+  resamples = metal_folds,
+  grid = tree_grid,
+  metrics = model_metrics,
+  control = control_grid(save_pred = TRUE)
+)
+
+# Identify best configuration
+best_tree <- select_best(
+  tree_results,
+  metric = "roc_auc"
+)
+
+# Show selected hyperparameters
+knitr::kable(
+  best_tree,
+  caption = "Selected Decision Tree Hyperparameters"
+)
+```
+
+
+```{r}
+#| label: decision-tree-results
+
+tree_tuning_summary <- collect_metrics(
+  tree_results
+) |>
+  filter(.metric == "roc_auc") |>
+  select(
+    cost_complexity,
+    tree_depth,
+    mean,
+    std_err
+  ) |>
+  arrange(desc(mean))
+
+knitr::kable(
+  tree_tuning_summary,
+  digits = 3,
+  caption = "Decision Tree Cross-Validation Results"
+)
+```
 
 The minimum node-size parameter was fixed at 10.
 
@@ -181,20 +472,85 @@ The best configuration had:
 The selected tree achieved a mean cross-validation
 ROC AUC of 0.493.
 
+
+```{r}
+#| label: random-forest-tuning
+
+# Specify random forest
+rf_spec <- rand_forest(
+  mtry = tune(),
+  trees = 500,
+  min_n = tune()
+) |>
+  set_engine(
+    "ranger",
+    importance = "permutation"
+  ) |>
+  set_mode("classification")
+
+# Create modeling workflow
+rf_workflow <- workflow() |>
+  add_recipe(metal_recipe) |>
+  add_model(rf_spec)
+
+# Custom tuning grid
+rf_grid <- tidyr::crossing(
+  mtry = c(2L, 4L, 6L, 8L),
+  min_n = c(5L, 15L)
+)
+
+# Fit random forests using cross-validation
+set.seed(123)
+
+rf_results <- tune_grid(
+  rf_workflow,
+  resamples = metal_folds,
+  grid = rf_grid,
+  metrics = model_metrics,
+  control = control_grid(save_pred = TRUE)
+)
+
+# Select best hyperparameters
+best_rf <- select_best(
+  rf_results,
+  metric = "roc_auc"
+)
+
+knitr::kable(
+  best_rf,
+  caption = "Selected Random Forest Hyperparameters"
+)
+```
+
+
+```{r}
+#| label: random-forest-results
+
+rf_tuning_summary <- collect_metrics(
+  rf_results
+) |>
+  filter(.metric == "roc_auc") |>
+  select(mtry, min_n, mean, std_err) |>
+  arrange(desc(mean))
+
+knitr::kable(
+  rf_tuning_summary,
+  digits = 3,
+  caption = "Random Forest Cross-Validation Results"
+)
+```
+
+
 # Random Forest
 
-A random forest combines predictions from multiple decision
-trees fitted to bootstrap samples of the training data.
-
-At each split, only a randomly selected subset of predictors
-is considered.
-
-This introduces diversity among trees and can reduce prediction
-variance relative to a single decision tree.
-
-However, random forests are less directly interpretable and
-do not guarantee better performance when predictive signals
-are weak.
+Random forests address some of the instability associated with individual
+decision trees by averaging predictions across multiple trees. Each tree
+is trained on a bootstrap sample, and a randomly selected subset of
+predictors is considered at each split. Because the trees are not perfectly
+correlated, averaging their predictions can reduce prediction variance and
+improve generalization. However, this does not guarantee better performance,
+particularly when the available predictors have limited information about
+future outcomes.
 
 ## Hyperparameter Tuning
 
@@ -256,6 +612,151 @@ small, indicating limited practical predictive usefulness.
 
 The selected configuration was subsequently refitted
 to the full labeled dataset for API deployment.
+
+
+```{r}
+#| label: final-model-refit
+
+# Refit the selected decision tree to all labeled data
+final_model <- fit(
+  final_tree_workflow,
+  data = model_data
+)
+
+# Save the selected model for API deployment
+dir.create("models", showWarnings = FALSE)
+
+saveRDS(
+  final_model,
+  "models/precious_metals_model.rds"
+)
+```
+
+
+## Fitting and Evaluating the Selected Models
+
+```{r}
+#| label: final-test-evaluation
+
+# Finalize the selected configurations
+final_tree_workflow <- finalize_workflow(
+  tree_workflow,
+  best_tree
+)
+
+final_rf_workflow <- finalize_workflow(
+  rf_workflow,
+  best_rf
+)
+
+# Fit each model to the training data
+tree_fit <- fit(
+  final_tree_workflow,
+  data = model_train_data
+)
+
+rf_fit <- fit(
+  final_rf_workflow,
+  data = model_train_data
+)
+
+# Generate test predictions
+tree_predictions <- bind_cols(
+  test_data |>
+    select(month, metal, outperform_next_month),
+  predict(tree_fit, new_data = test_data),
+  predict(tree_fit, new_data = test_data, type = "prob")
+)
+
+rf_predictions <- bind_cols(
+  test_data |>
+    select(month, metal, outperform_next_month),
+  predict(rf_fit, new_data = test_data),
+  predict(rf_fit, new_data = test_data, type = "prob")
+)
+
+# Calculate performance metrics
+tree_metrics <- model_metrics(
+  tree_predictions,
+  truth = outperform_next_month,
+  estimate = .pred_class,
+  .pred_Yes
+) |>
+  mutate(model = "Decision Tree")
+
+rf_metrics <- model_metrics(
+  rf_predictions,
+  truth = outperform_next_month,
+  estimate = .pred_class,
+  .pred_Yes
+) |>
+  mutate(model = "Random Forest")
+
+# Compare the two models
+test_comparison <- bind_rows(
+  tree_metrics,
+  rf_metrics
+) |>
+  select(model, .metric, .estimate) |>
+  pivot_wider(
+    names_from = .metric,
+    values_from = .estimate
+  )
+
+knitr::kable(
+  test_comparison,
+  digits = 3,
+  caption = "Held-Out Test-Set Model Performance"
+)
+```
+
+
+```{r}
+#| label: confusion-matrices
+
+# Decision tree confusion matrix
+conf_mat(
+  tree_predictions,
+  truth = outperform_next_month,
+  estimate = .pred_class
+)
+
+# Random forest confusion matrix
+conf_mat(
+  rf_predictions,
+  truth = outperform_next_month,
+  estimate = .pred_class
+)
+```
+
+
+
+```{r}
+#| label: final-model-comparison
+
+test_comparison <- read_csv(
+  "data/summaries/model_test_comparison.csv",
+  show_col_types = FALSE
+)
+
+metal_comparison <- read_csv(
+  "data/summaries/model_comparison_by_metal.csv",
+  show_col_types = FALSE
+)
+
+knitr::kable(
+  test_comparison,
+  digits = 3,
+  caption = "Held-out Test-Set Performance"
+)
+
+knitr::kable(
+  metal_comparison,
+  digits = 3,
+  caption = "Model Performance by Precious Metal"
+)
+```
+
 
 # Model Interpretation and Limitations
 
