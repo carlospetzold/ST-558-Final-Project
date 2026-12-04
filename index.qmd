@@ -1,0 +1,299 @@
+---
+title: "Predicting Precious Metal Outperformance"
+subtitle: "Interest Rates, Treasury Yields, and Market Conditions"
+author: "Carlos Petzold"
+date: "2026-12-01"
+format:
+  html:
+    toc: true
+    code-fold: true
+    number-sections: true
+---
+
+# Introduction
+
+Gold and silver are often considered alternative investments
+to equities, particularly during periods of economic uncertainty, that 
+can act as hedges against inflation pressures. However, their performance
+relative to the stock market can vary substantially depedending on overall 
+market conditions, and not necessarily always as safe as one may assume.
+
+This project investigates whether interest rates, Treasury
+yields, and recent financial market performance can predict
+whether gold or silver will outperform the S&P 500 in the
+following month.
+
+The analysis compares two classification algorithms:
+
+1. A classification decision tree
+2. A random forest classifier
+
+The objective is to identify the model that performs better
+using cross-validation and test data, then deploy the selected model through
+a Plumber API.
+
+# Data Description
+
+## Sources
+
+Daily historical data were obtained from two sources:
+
+- Yahoo Finance: SPY, GLD, and SLV adjusted ETF prices
+- Federal Reserve Economic Data (FRED): federal funds rate,
+  Treasury yields, real yields, and the VIX index
+
+The data span January 2007 through September 2026 for
+predictor observations, with October 2026 returns used
+to define the final outcomes.
+
+The final dataset contains 474 observations, corresponding
+to 237 months and two precious metals.
+
+## Response Variable
+
+The response is a binary classification variable:
+
+- Yes: The selected metal outperforms SPY next month
+- No: The selected metal does not outperform SPY next month
+
+Outperformance is defined as the metal's monthly return
+exceeding SPY's monthly return.
+
+## Predictor Variables
+
+The model includes:
+
+- Precious metal (Gold or Silver)
+- Effective federal funds rate
+- 2-year Treasury yield
+- 10-year Treasury yield
+- 10-year real Treasury yield
+- 10-year minus 2-year Treasury yield spread
+- VIX (volatility indicator)
+- Previous monthly SPY return
+- Previous monthly precious metal return
+
+The month variable identifies observations but is excluded
+from the fitted models.
+
+# Exploratory Data Analysis
+
+## Distribution of Outperformance
+
+![](figures/01_outperformance_distribution.png)
+
+The figure shows the historical frequency with which gold
+and silver outperformed the S&P 500 in the subsequent month.
+
+## Historical Asset Performance
+
+![](figures/02_cumulative_returns.png)
+
+This figure compares the cumulative growth of an initial
+investment in SPY, gold, and silver during the training period.
+
+## Interest Rates and Treasury Yields
+
+![](figures/03_interest_rates.png)
+
+Interest rates and Treasury yields varied substantially
+throughout the study period, providing observations from
+different economic environments.
+
+## Yield Curve Conditions
+
+![](figures/04_yield_curve_outperformance.png)
+
+Only three training months had an inverted yield curve
+at month-end. Consequently, the observed differences in
+outperformance rates by yield curve condition should not
+be interpreted as strong evidence of a predictive relationship.
+
+## Predictor Distributions
+
+![](figures/05_predictor_distributions.png)
+
+These plots compare the distributions of economic indicators
+between observations associated with next-month
+outperformance and underperformance.
+
+# Modeling Methodology
+
+## Training and Testing Data
+
+A 70/30 split was used to evaluate the models.
+
+The initial training portion included 165 months, while the
+held-out testing portion included 72 months.
+
+Gold and silver observations from the same calendar month
+were always assigned to the same partition.
+
+A one-month gap was applied before model fitting
+to prevent future return information from leaking into
+training labels.
+
+## Cross-Validation
+
+Five cross-validation folds were constructed within the training period.
+Each fold used observations from earlier months for training and later
+months for validation. The analysis period expanded across folds, while each
+validation window contained 25 months.
+
+## Evaluation Metrics
+
+ROC AUC was selected as the primary metric for hyperparameter
+tuning because it measures how well a classifier distinguishes
+between the two outcome classes across classification thresholds.
+
+Balanced accuracy is particularly useful when class frequencies
+are unequal because it averages sensitivity and specificity.
+
+A majority-class classifier was also used as a baseline.
+
+# Classification Tree
+
+A classification tree uses binary splitting to divide
+observations into increasingly homogeneous groups.At each node,
+a predictor and splitting threshold are selected to improve class separation.
+Terminal nodes provide class predictions and estimated probabilities based
+on the observations assigned to each leaf. Decision trees can represent
+nonlinear relationships and interactions without requiring a prespecified
+functional form.
+
+However, deep trees can overfit the training data and generate
+unstable probability estimates.
+
+## Hyperparameter Tuning
+
+The following parameters were tuned:
+
+- Cost-complexity parameter: 0.0001, 0.001, 0.01
+- Maximum tree depth: 2, 4, 6, 8
+
+The minimum node-size parameter was fixed at 10.
+
+The best configuration had:
+
+- Cost complexity: 0.0001
+- Tree depth: 8
+
+The selected tree achieved a mean cross-validation
+ROC AUC of 0.493.
+
+# Random Forest
+
+A random forest combines predictions from multiple decision
+trees fitted to bootstrap samples of the training data.
+
+At each split, only a randomly selected subset of predictors
+is considered.
+
+This introduces diversity among trees and can reduce prediction
+variance relative to a single decision tree.
+
+However, random forests are less directly interpretable and
+do not guarantee better performance when predictive signals
+are weak.
+
+## Hyperparameter Tuning
+
+The random forest used 500 trees.
+
+The following parameters were tuned:
+
+- mtry: 2, 4, 6, 8
+- Minimum node size: 5, 15
+
+The best configuration had:
+
+- mtry: 6
+- Minimum node size: 15
+
+The selected random forest achieved a mean cross-validation
+ROC AUC of 0.526.
+
+# Final Model Comparison
+
+## Test-Set Results
+
+| Model | Accuracy | Balanced Accuracy | ROC AUC |
+|---|---:|---:|---:|
+| Decision Tree | 0.528 | 0.522 | 0.564 |
+| Random Forest | 0.521 | 0.518 | 0.549 |
+| Majority-Class Baseline | 0.514 | 0.500 | 0.500 |
+
+The majority-class baseline's ROC AUC is the theoretical
+value for constant probability predictions.
+
+The random forest performed slightly better during
+cross-validation, but the decision tree obtained higher
+accuracy, balanced accuracy, and ROC AUC on the held-out
+test dataset.
+
+## Performance by Metal
+
+| Model | Metal | Accuracy | ROC AUC |
+|---|---|---:|---:|
+| Decision Tree | Gold | 0.486 | 0.496 |
+| Decision Tree | Silver | 0.569 | 0.632 |
+| Random Forest | Gold | 0.486 | 0.520 |
+| Random Forest | Silver | 0.556 | 0.579 |
+
+The decision tree performed better when predicting
+silver's relative performance than gold's in the test period.
+
+However, these findings are based on only 72 test
+observations per metal and may not generalize to future periods.
+
+## Final Model Selection
+
+The classification tree was selected as the final model
+because it achieved the highest held-out test ROC AUC.
+
+Its improvement over the majority-class baseline was
+small, indicating limited practical predictive usefulness.
+
+The selected configuration was subsequently refitted
+to the full labeled dataset for API deployment.
+
+# Model Interpretation and Limitations
+
+The decision tree's largest variable-importance scores
+were associated with the 10-year real Treasury yield,
+the nominal 10-year Treasury yield, and VIX.
+
+These measures describe the fitted model's splitting
+structure and should not be interpreted as causal effects.
+
+The tree also generated probabilities of exactly zero
+and one for some observations.
+
+These extreme values arise when terminal nodes contain
+only one outcome class and should not be interpreted
+as certainty about future asset performance.
+
+Other limitations include:
+
+- Financial market returns are difficult to predict.
+- Market relationships can change over time.
+- Some economic predictors are highly correlated.
+- Gold and silver observations share the same
+  monthly economic conditions.
+- ETF returns are proxies for precious metal prices.
+- The available sample includes relatively few
+  inverted-yield-curve months during training.
+
+# Conclusion
+
+The results suggest that the selected financial indicators
+provide limited overall information for predicting whether
+gold or silver will outperform the S&P 500 in the next month.
+
+Although the classification tree performed slightly better
+than the random forest on the held-out test set, neither
+model demonstrated strong predictive accuracy.
+
+The project demonstrates how predictive modeling,
+time-aware cross-validation, and model evaluation can be
+integrated with a Plumber API for financial market data.
